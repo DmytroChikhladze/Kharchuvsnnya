@@ -110,6 +110,7 @@ table.st th{color:var(--muted);font-weight:500}
       <div class="hint">Білки — ціль (мінімум). Жири й вуглеводи — ліміт: при перевищенні шкала червоніє. Для звичайного дня й тренування норми окремі.</div>
     </details>
   </section>
+  <button class="btn sec block" id="goRep">Звіт за день для тренера</button>
   <div id="list"></div>
   <div class="foot">
     <button class="link" id="exp">Зберегти копію даних</button>
@@ -117,6 +118,7 @@ table.st th{color:var(--muted);font-weight:500}
     <input type="file" id="impf" accept="application/json,.json" hidden>
   </div>
 </main>
+<div id="toast" role="status" style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;max-width:90%;text-align:center;z-index:20" hidden></div>
 <button class="fab" id="add">+ Додати їжу</button>
 
 <div class="sheet" id="sheet" role="dialog" aria-modal="true">
@@ -261,6 +263,22 @@ table.st th{color:var(--muted);font-weight:500}
       <div class="hint" id="fiCopyMsg"></div>
     </div>
 
+    <!-- Звіт -->
+    <div id="v-report" hidden>
+      <div class="top"><h1 id="repTitle">Звіт за день</h1><button class="close" aria-label="Закрити">×</button></div>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px;margin-bottom:8px"><input type="checkbox" id="repItems" checked style="width:22px;height:22px;flex:none">Показувати продукти з вагою</label>
+      <label style="display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px;margin-bottom:12px"><input type="checkbox" id="repMac" style="width:22px;height:22px;flex:none">КБЖВ по кожному продукту</label>
+      <div class="fld"><label for="repComment">Коментар (необов'язково)</label><textarea id="repComment" style="min-height:64px" placeholder="Напр. тягнуло на солодке, трохи перебрав"></textarea></div>
+      <div class="fld"><label for="repAct">Активність сьогодні</label><input id="repAct" maxlength="200" placeholder="Напр. 4000 кроків, багато лежав" autocomplete="off"></div>
+      <div class="fld"><label for="repFeel">Самопочуття</label><textarea id="repFeel" style="min-height:64px" placeholder="Напр. крепатура відходить"></textarea></div>
+      <div class="hint" id="repWHint"></div>
+      <textarea id="repText" style="min-height:320px;font-size:14px" aria-label="Текст звіту"></textarea>
+      <div class="hint">Вагу звіт бере з розділу «Статистика». Текст можна правити, але зміна полів вище перезаписує його, тому правте в самому кінці.</div>
+      <button class="btn block" id="repShare" hidden>Поділитися</button>
+      <button class="btn sec block" id="repCopy">Скопіювати</button>
+      <div class="hint" id="repMsg"></div>
+    </div>
+
     <!-- Вставка з чату -->
     <div id="v-import" hidden>
       <div class="top"><h1>Вставити з чату</h1><button class="close" aria-label="Закрити">×</button></div>
@@ -280,6 +298,7 @@ table.st th{color:var(--muted);font-weight:500}
         <div class="fld"><label for="imDate">Додати за дату</label><input type="date" id="imDate"></div>
         <div id="imList"></div>
         <div class="prev" id="imSum"></div>
+        <label id="imSaveWrap" style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px;margin:0 0 10px"><input type="checkbox" id="imSaveNew" checked style="width:22px;height:22px;flex:none;margin-top:1px"><span id="imSaveTxt"></span></label>
         <button class="btn block" id="imAdd">Додати в щоденник</button>
         <button class="btn sec block" id="imBack">Назад до тексту</button>
       </div>
@@ -307,13 +326,14 @@ table.st th{color:var(--muted);font-weight:500}
 <script>
 (function(){
   var KEY='food-diary-v2';
-  var MEALS=['Сніданок','Обід','Вечеря','Перекус'];
+  var MEALS=['Сніданок','Перекус','Обід','Вечеря','Протеїновий коктейль'];
   var DTN=['Звичайний день','Тренування'];
-  var VIEWS=['search','portion','custom','foods','dish','entry','stats','import','fimp'];
+  var VIEWS=['search','portion','custom','foods','dish','entry','stats','import','fimp','report'];
   var $=function(id){return document.getElementById(id);};
   var num=function(v){var n=parseFloat(v);return isNaN(n)||n<0?0:n;};
   var r1=function(n){return Math.round(n*10)/10;};
   var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+  ['meal','em'].forEach(function(id){$(id).innerHTML=MEALS.map(function(m){return '<option>'+m+'</option>';}).join('');});
   function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
   function iso(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 
@@ -330,7 +350,7 @@ table.st th{color:var(--muted);font-weight:500}
 
   // ---------- дані ----------
   function migrate(d){
-    var o={days:d.days||{},entries:d.entries||{},foods:d.foods||[],weights:d.weights||{}};
+    var o={days:d.days||{},entries:d.entries||{},foods:d.foods||[],weights:d.weights||{},notes:d.notes||{}};
     if(d.profiles&&d.profiles.length>=2){o.profiles=d.profiles;}
     else{var b={gp:d.gp||120,gf:d.gf||70,gc:d.gc||250};o.profiles=[b,{gp:b.gp,gf:b.gf,gc:b.gc}];}
     o.foods.forEach(function(f){if(!f.id)f.id=uid();});
@@ -450,7 +470,7 @@ table.st th{color:var(--muted);font-weight:500}
   function showList(list,msg){
     shown=list;$('msg').textContent=msg||'';
     $('res').innerHTML=list.map(function(f,i){
-      return '<button class="res" data-i="'+i+'">'+esc(f.name)+'<small>'+(f.brand?esc(f.brand)+' · ':'')+foodLine(f)+(f.dish?' · страва':f.own?' · моя база':'')+'</small></button>';
+      return '<button class="res" data-i="'+i+'">'+esc(f.name)+'<small>'+(f.brand?esc(f.brand)+' · ':'')+foodLine(f)+(f.dish?' · страва':f.own?' · моя база':'')+(f.est?' · орієнтовно':'')+'</small></button>';
     }).join('');
   }
   function showRecent(){
@@ -533,7 +553,7 @@ table.st th{color:var(--muted);font-weight:500}
   function pick(f){
     if(mode==='import'&&imp){
       var it=imp.items[impIdx];stopScan();
-      it.food={id:f.id||null,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c};it.est=false;it.how='picked';
+      it.food={id:f.id||null,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c,code:f.code||''};it.est=!!f.est;it.how='picked';
       view('import');renderImport();return;
     }
     if(mode==='ingredient'&&draft&&draft.id&&f.id===draft.id){alert('Страва не може містити саму себе.');return;}
@@ -557,7 +577,7 @@ table.st th{color:var(--muted);font-weight:500}
       draft.ingredients.push({id:picked.id||null,name:picked.name,grams:g,k:picked.k,p:picked.p,f:picked.f,c:picked.c});
       dishDirty=true;view('dish');renderDish();return;
     }
-    (data.entries[cur]=data.entries[cur]||[]).push({id:uid(),name:picked.name,meal:$('meal').value,grams:g,k:picked.k,p:picked.p,f:picked.f,c:picked.c});
+    (data.entries[cur]=data.entries[cur]||[]).push({id:uid(),name:picked.name,meal:$('meal').value,grams:g,k:picked.k,p:picked.p,f:picked.f,c:picked.c,est:picked.est?1:0});
     save();closeSheet();render();
   };
 
@@ -661,7 +681,7 @@ table.st th{color:var(--muted);font-weight:500}
     var q=$('fq').value.trim().toLowerCase();
     var list=ownList(q);
     $('fl').innerHTML=list.length?list.map(function(f){
-      return '<div class="item"><div class="n" data-e="'+f.id+'">'+esc(f.name)+'<small>'+foodLine(f)+(f.dish?' · страва':'')+'</small></div>'
+      return '<div class="item"><div class="n" data-e="'+f.id+'">'+esc(f.name)+'<small>'+foodLine(f)+(f.dish?' · страва':'')+(f.est?' · орієнтовно':'')+'</small></div>'
         +'<button data-e="'+f.id+'" aria-label="Змінити">✎</button>'
         +(f.dish?'<button data-cp="'+f.id+'" aria-label="Зробити копію">⧉</button>':'')
         +'<button data-d="'+f.id+'" aria-label="Видалити">×</button></div>';
@@ -853,7 +873,7 @@ table.st th{color:var(--muted);font-weight:500}
     'Відповідай ТІЛЬКИ одним JSON-блоком такого вигляду, без іншого тексту:',
     '{"items":[{"meal":"Сніданок","name":"Гречка варена","grams":200},{"meal":"Обід","name":"Куряче філе смажене","grams":150}]}',
     'Правила:',
-    '- meal: тільки Сніданок, Обід, Вечеря або Перекус.',
+    '- meal: тільки Сніданок, Перекус, Обід, Вечеря або Протеїновий коктейль.',
     '- name: якщо продукт є в моєму списку продуктів (я надсилаю його окремо), бери точну назву зі списку. Інакше пиши коротку звичайну назву.',
     '- grams: число в грамах (для рідин мілілітри вважай грамами). Якщо вагу я не називав, оціни її й додай "approx":true.',
     '- Для продуктів, яких немає в моєму списку, можеш додати "per100":{"k":ккал,"p":білки,"f":жири,"c":вуглеводи} на 100 г, орієнтовно.',
@@ -880,6 +900,7 @@ table.st th{color:var(--muted);font-weight:500}
   function defMeal(){var h=new Date().getHours();return h<11?'Сніданок':h<16?'Обід':h<21?'Вечеря':'Перекус';}
   function normMeal(s,def){
     s=String(s||'').toLowerCase().trim();
+    if(/коктейл|протеїн/.test(s))return 'Протеїновий коктейль';
     if(s)for(var i=0;i<MEALS.length;i++){if(MEALS[i].toLowerCase().slice(0,4)===s.slice(0,4))return MEALS[i];}
     return def;
   }
@@ -908,7 +929,7 @@ table.st th{color:var(--muted);font-weight:500}
         var l=line.replace(/[*_`#>]/g,'').trim();if(!l)return;
         var g=/^[\s\-•\d.)]*(.+?)[\s:—–\-]+(\d+(?:[.,]\d+)?)\s*(?:грам\S*|гр|г|g|мл)(?![а-яіїєґa-z])/i.exec(l);
         if(g){items.push({src:g[1].trim(),grams:parseFloat(g[2].replace(',','.')),meal:curMeal,approx:false,per:null});return;}
-        var mm=/^(сніданок|обід|вечеря|перекус)(?![а-яіїєґ])/i.exec(l);
+        var mm=/^(сніданок|обід|вечеря|перекус|протеїновий коктейль|коктейль)(?![а-яіїєґ])/i.exec(l);
         if(mm)curMeal=normMeal(mm[1],curMeal);
       });
     }
@@ -918,7 +939,7 @@ table.st th{color:var(--muted);font-weight:500}
     var r=parseChat(txt);
     imp={date:r.date||cur,items:r.items.map(function(it){
       var f=matchFood(it.src);
-      if(f)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:f.id,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c},est:false,how:'base'};
+      if(f)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:f.id,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c},est:!!f.est,how:'base'};
       if(it.per)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:null,name:it.src,k:it.per.k,p:it.per.p,f:it.per.f,c:it.per.c},est:true,how:'est'};
       return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:null,est:false,how:''};
     })};
@@ -931,7 +952,7 @@ table.st th{color:var(--muted);font-weight:500}
       var x=it.food,k=it.grams/100;
       if(x){ok++;tk+=x.k*k;tp+=x.p*k;tf+=x.f*k;tc+=x.c*k;}else bad++;
       var opts=MEALS.map(function(m){return '<option'+(m===it.meal?' selected':'')+'>'+m+'</option>';}).join('');
-      var how=it.how==='est'?'<span class="bad">числа від чату, орієнтовно</span>':it.how==='picked'?'обрано вами':'знайдено у вашій базі, перевірте';
+      var how=it.how==='est'?'<span class="bad">числа від чату, орієнтовно</span>':it.how==='picked'?'обрано вами':it.est?'у вашій базі, числа орієнтовні':'знайдено у вашій базі, перевірте';
       h+='<div class="card" style="padding:12px;margin-bottom:8px">'
         +'<div><b>'+esc(it.src)+'</b>'+(it.approx?' <span class="hint">· вага орієнтовна</span>':'')+'</div>'
         +'<div class="hint" style="margin:2px 0 8px">'+(x?'→ '+esc(x.name)+' · '+how+'<br>'+Math.round(x.k*k)+' ккал · Б '+r1(x.p*k)+' · Ж '+r1(x.f*k)+' · В '+r1(x.c*k):'<span class="bad">продукт не знайдено, оберіть його</span>')+'</div>'
@@ -941,8 +962,19 @@ table.st th{color:var(--muted);font-weight:500}
     $('imList').innerHTML=h||'<div class="empty">Список порожній.</div>';
     $('imSum').innerHTML='Разом: <b>'+Math.round(tk)+' ккал</b> · Б '+r1(tp)+' · Ж '+r1(tf)+' · В '+r1(tc)+(bad?'<div class="hint bad" style="margin:6px 0 0">Без продукту: '+bad+' (їх не буде додано)</div>':'');
     $('imAdd').textContent='Додати в щоденник ('+ok+')';$('imAdd').disabled=!ok;
+    var nn={},nest=false;
+    imp.items.forEach(function(it){
+      if(!it.food||it.food.id)return;
+      var key=norm(it.food.name),ex=data.foods.filter(function(f){return norm(f.name)===key;})[0];
+      if(ex&&ex.dish)return;
+      if(!ex)nn[key]=1;
+      if(it.est)nest=true;
+    });
+    var nc=Object.keys(nn).length;
+    $('imSaveWrap').hidden=!nc;
+    $('imSaveTxt').innerHTML='Зберегти нові продукти в мою базу: <b>'+nc+'</b>'+(nest?'<div class="hint" style="margin:2px 0 0">Числа від чату орієнтовні. У базі вони матимуть позначку «орієнтовно», доки ви не виправите їх за етикеткою (✎).</div>':'');
   }
-  $('goImp').onclick=function(){mode='import';imp=null;$('imText').value='';$('imMsg').textContent='';$('imStep1').hidden=false;$('imStep2').hidden=true;view('import');showSheet();};
+  $('goImp').onclick=function(){mode='import';imp=null;$('imSaveNew').checked=true;$('imText').value='';$('imMsg').textContent='';$('imStep1').hidden=false;$('imStep2').hidden=true;view('import');showSheet();};
   $('imParse').onclick=function(){
     var t=$('imText').value.trim();
     if(!t){$('imMsg').textContent='Спочатку вставте відповідь чату.';return;}
@@ -967,13 +999,31 @@ table.st th{color:var(--muted);font-weight:500}
   $('imAdd').onclick=function(){
     var bad=imp.items.filter(function(it){return !it.food;}).length;
     if(bad&&!confirm('Продуктів без вибраної бази: '+bad+'. Їх не буде додано. Продовжити?'))return;
-    var arr=data.entries[imp.date]=data.entries[imp.date]||[];
+    var saved=0,byKey={};
+    if($('imSaveNew').checked){
+      imp.items.forEach(function(it){
+        if(!it.food||it.food.id||!(it.grams>0))return;
+        var key=norm(it.food.name),ex=byKey[key]||data.foods.filter(function(f){return norm(f.name)===key;})[0];
+        if(ex&&ex.dish)return;
+        if(!ex){
+          ex={id:uid(),name:it.food.name,k:it.food.k,p:it.food.p,f:it.food.f,c:it.food.c};
+          if(it.est)ex.est=true;
+          if(it.food.code)ex.code=it.food.code;
+          data.foods.push(ex);saved++;
+        }
+        byKey[key]=ex;it.food.id=ex.id;
+      });
+    }
+    var arr=data.entries[imp.date]=data.entries[imp.date]||[],added=0;
     imp.items.forEach(function(it){
       if(!it.food||!(it.grams>0))return;
-      arr.push({id:uid(),name:it.food.name,meal:it.meal,grams:it.grams,k:it.food.k,p:it.food.p,f:it.food.f,c:it.food.c,est:it.est?1:0});
+      arr.push({id:uid(),name:it.food.name,meal:it.meal,grams:it.grams,k:it.food.k,p:it.food.p,f:it.food.f,c:it.food.c,est:it.est?1:0});added++;
     });
     save();cur=imp.date;closeSheet();render();
+    toast('Додано записів: '+added+(saved?'. Нових у базі: '+saved:''));
   };
+  var toastT=null;
+  function toast(msg){var el=$('toast');el.textContent=msg;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){el.hidden=true;},3500);}
   function copyText(txt,msgEl){
     function ok(){msgEl.textContent='Скопійовано. Тепер вставте в чат.';}
     function fb(){
@@ -1061,7 +1111,7 @@ table.st th{color:var(--muted);font-weight:500}
   $('fiApply').onclick=function(){
     if(!fiPlan)return;
     fiPlan.add.forEach(function(it){var f={id:uid(),name:it.name,k:it.k,p:it.p,f:it.f,c:it.c};if(it.code)f.code=it.code;data.foods.push(f);});
-    fiPlan.upd.forEach(function(u){u.ex.k=u.it.k;u.ex.p=u.it.p;u.ex.f=u.it.f;u.ex.c=u.it.c;if(u.it.code)u.ex.code=u.it.code;});
+    fiPlan.upd.forEach(function(u){u.ex.k=u.it.k;u.ex.p=u.it.p;u.ex.f=u.it.f;u.ex.c=u.it.c;delete u.ex.est;if(u.it.code)u.ex.code=u.it.code;});
     save();
     var msg='Імпортовано: '+fiPlan.add.length+' нових'+(fiPlan.upd.length?', оновлено '+fiPlan.upd.length:'')+(fiPlan.errors.length?'. Пропущено через помилки: '+fiPlan.errors.length:'')+'.';
     fiPlan=null;$('fiText').value='';openFoods();$('fMsg').textContent=msg;
@@ -1080,6 +1130,87 @@ table.st th{color:var(--muted);font-weight:500}
     copyText(['Склади список продуктів у форматі JSON. Відповідай тільки одним JSON-блоком:',
       '{"foods":[{"name":"Назва","k":ккал,"p":білки,"f":жири,"c":вуглеводи}]}',
       'Усі значення на 100 г продукту. k — ккал, p, f, c — у грамах. name — коротка назва українською. Необов’язкове поле "code" — штрихкод цифрами. Не додавай коментарів і підсумків.'].join('\n'),$('fiCopyMsg'));
+  };
+
+  // ---------- звіт за день ----------
+  var REPN={'Перекус':'Перекуси та напої'};
+  function f1(n){var v=Math.round(n*10)/10;return v===0?'0':v.toFixed(1).replace('.',',');}
+  function thou(n){return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ');}
+  function gtxt(g){return String(r1(g)).replace('.',',')+' г';}
+  function ddmmyyyy(day){return day.slice(8)+'.'+day.slice(5,7)+'.'+day.slice(0,4);}
+  function buildReport(day,withItems,withMac){
+    var es=data.entries[day]||[],pr=data.profiles[dtype(day)],nt=data.notes[day]||{};
+    var L=['Харчовий звіт — '+ddmmyyyy(day)+(dtype(day)?' (день тренування)':''),''];
+    if(!es.length){
+      L.push('Записів за цей день немає.');
+    }else{
+      var T=0,P=0,F=0,C=0,anyEst=false,n=0;
+      MEALS.forEach(function(m){
+        var g=es.filter(function(e){return e.meal===m;});if(!g.length)return;
+        n++;
+        var mk=0,mp=0,mf=0,mc=0;
+        g.forEach(function(e){var x=calc(e);mk+=x.kcal;mp+=x.p;mf+=x.f;mc+=x.c;if(e.est)anyEst=true;});
+        T+=mk;P+=mp;F+=mf;C+=mc;
+        L.push(n+'. '+(REPN[m]||m)+' — '+Math.round(mk)+' ккал · Б '+f1(mp)+' · Ж '+f1(mf)+' · В '+f1(mc));
+        if(withItems){
+          g.forEach(function(e){
+            var x=calc(e),line='• '+e.name+(e.grams!=null?' '+gtxt(e.grams):'');
+            if(withMac)line+=' — '+Math.round(x.kcal)+' ккал, Б '+f1(x.p)+' · Ж '+f1(x.f)+' · В '+f1(x.c);
+            if(e.est)line+=' (орієнт.)';
+            L.push(line);
+          });
+          L.push('');
+        }
+      });
+      if(!withItems)L.push('');
+      if(anyEst&&withItems){L.push('(орієнт.) — числа цього продукту оцінені приблизно.');L.push('');}
+      L.push('---');L.push('');
+      L.push('Підсумок дня');L.push('');
+      L.push('Калорії: '+thou(T)+' ккал');
+      L.push('Білки: '+f1(P)+' г (ціль '+pr.gp+' г)');
+      L.push('Жири: '+f1(F)+' г (ліміт '+pr.gf+' г)');
+      L.push('Вуглеводи: '+f1(C)+' г (ліміт '+pr.gc+' г)');
+      var G=[];
+      if(pr.gp>0)G.push('- Білки: '+f1(P/pr.gp*100)+'% — '+(P>=pr.gp?'ціль виконана.':'не вистачає '+f1(pr.gp-P)+' г.'));
+      if(pr.gf>0)G.push('- Жири: '+f1(F/pr.gf*100)+'% — '+(F>pr.gf?'перевищення на '+f1(F-pr.gf)+' г.':'у межах ліміту.'));
+      if(pr.gc>0)G.push('- Вуглеводи: '+f1(C/pr.gc*100)+'% — '+(C>pr.gc?'перевищення на '+f1(C-pr.gc)+' г.':'у межах ліміту.'));
+      if(G.length){L.push('');L.push('Виконання цілей');L.push('');G.forEach(function(x){L.push(x);});}
+    }
+    var tail=[];
+    if(nt.c&&nt.c.trim())tail.push(nt.c.trim());
+    if(data.weights[day]!=null)tail.push('Моя поточна вага: '+data.weights[day]+' кг');
+    if(nt.a&&nt.a.trim())tail.push('Активність сьогодні: '+nt.a.trim());
+    if(nt.s&&nt.s.trim())tail.push('Самопочуття: '+nt.s.trim());
+    if(tail.length){L.push('');L.push(tail.join('\n\n'));}
+    return L.join('\n');
+  }
+  function repNotes(){
+    var o={c:$('repComment').value,a:$('repAct').value,s:$('repFeel').value};
+    if(!o.c.trim()&&!o.a.trim()&&!o.s.trim())delete data.notes[cur];else data.notes[cur]=o;
+    save();
+  }
+  function renderReport(){
+    $('repTitle').textContent='Звіт за '+cur.slice(8)+'.'+cur.slice(5,7);
+    $('repWHint').textContent=data.weights[cur]==null?'Вагу за цей день не записано. Додайте її в «Статистика → Вага тіла», і вона з’явиться у звіті.':'';
+    $('repText').value=buildReport(cur,$('repItems').checked,$('repMac').checked);
+    $('repMsg').textContent='';
+  }
+  $('goRep').onclick=function(){
+    mode='diary';var nt=data.notes[cur]||{};
+    $('repItems').checked=true;$('repMac').checked=false;$('repComment').value=nt.c||'';$('repAct').value=nt.a||'';$('repFeel').value=nt.s||'';
+    renderReport();$('repShare').hidden=!navigator.share;view('report');showSheet();
+  };
+  $('repItems').onchange=function(){if(!this.checked)$('repMac').checked=false;renderReport();};
+  $('repMac').onchange=function(){if(this.checked)$('repItems').checked=true;renderReport();};
+  ['repComment','repAct','repFeel'].forEach(function(id){$(id).addEventListener('input',function(){repNotes();renderReport();});});
+  $('repCopy').onclick=function(){
+    var t=$('repText').value;
+    function ok(){$('repMsg').textContent='Скопійовано. Вставте в месенджер.';}
+    function fb(){$('repText').select();try{document.execCommand('copy');ok();}catch(e){$('repMsg').textContent='Не вдалося скопіювати. Виділіть текст і скопіюйте вручну.';}}
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();
+  };
+  $('repShare').onclick=function(){
+    navigator.share({text:$('repText').value}).catch(function(e){if(e&&e.name!=='AbortError')$('repMsg').textContent='Не вдалося поділитися. Скористайтеся «Скопіювати».';});
   };
 
   // ---------- копія даних ----------
@@ -1102,7 +1233,7 @@ table.st th{color:var(--muted);font-weight:500}
   wireDone();function wireDone(){}
   if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
   render();
-  window.__t={parseFoods:parseFoods,evalExpr:evalExpr,parseLabel:parseLabel,parseChat:parseChat,matchFood:matchFood,data:function(){return data;}};
+  window.__t={buildReport:buildReport,parseFoods:parseFoods,evalExpr:evalExpr,parseLabel:parseLabel,parseChat:parseChat,matchFood:matchFood,data:function(){return data;}};
 })();
 </script>
 </body>
