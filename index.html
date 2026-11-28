@@ -199,6 +199,11 @@ table.st th{color:var(--muted);font-weight:500}
         <button class="btn sec" id="fNewP" style="flex:1">+ Продукт</button>
         <button class="btn sec" id="fNewD" style="flex:1">+ Страва</button>
       </div>
+      <div class="row">
+        <button class="btn sec" id="fImp" style="flex:1">Імпорт з JSON</button>
+        <button class="btn sec" id="fExp" style="flex:1">Експорт у JSON</button>
+      </div>
+      <div class="hint" id="fMsg"></div>
       <div class="fld"><input id="fq" type="search" placeholder="Пошук у своїй базі" autocomplete="off" aria-label="Пошук у своїй базі"></div>
       <div id="fl"></div>
     </div>
@@ -233,6 +238,27 @@ table.st th{color:var(--muted);font-weight:500}
       <div class="prev"><b id="eK">0</b> ккал<div class="hint" id="eM"></div></div>
       <button class="btn block" id="eSave">Зберегти зміни</button>
       <button class="btn danger block" id="eDel">Видалити запис</button>
+    </div>
+
+    <!-- Імпорт продуктів -->
+    <div id="v-fimp" hidden>
+      <div class="top"><button id="fiBack" aria-label="Назад">‹</button><h1>Імпорт продуктів</h1><button class="close" aria-label="Закрити">×</button></div>
+      <div class="hint">Оберіть файл .json або вставте текст. Це масив продуктів зі значеннями <b>на 100 г</b>:</div>
+      <pre style="background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;overflow-x:auto;margin:0 0 10px">{"foods":[
+  {"name":"Курка сира","k":120,"p":23,"f":2,"c":0},
+  {"name":"Олія","k":900,"p":0,"f":100,"c":0,"code":"4820000000000"}
+]}</pre>
+      <div class="hint">k — ккал, p — білки, f — жири, c — вуглеводи (г). Поле <b>code</b> (штрихкод) необов'язкове. Можна й просто масив <b>[ … ]</b> без «foods».</div>
+      <input type="file" id="fiFile" accept=".json,application/json,text/plain" hidden>
+      <button class="btn sec block" id="fiPick">Вибрати файл</button>
+      <textarea id="fiText" placeholder="Або вставте JSON сюди"></textarea>
+      <div class="fld"><label for="fiMode">Якщо продукт з такою назвою вже є</label>
+        <select id="fiMode"><option value="skip">Пропустити</option><option value="update">Замінити значення</option></select></div>
+      <button class="btn block" id="fiCheck">Перевірити</button>
+      <div class="prev" id="fiRes" style="text-align:left" hidden></div>
+      <button class="btn block" id="fiApply" hidden>Імпортувати</button>
+      <button class="btn sec block" id="fiCopy">Скопіювати інструкцію для чату</button>
+      <div class="hint" id="fiCopyMsg"></div>
     </div>
 
     <!-- Вставка з чату -->
@@ -283,7 +309,7 @@ table.st th{color:var(--muted);font-weight:500}
   var KEY='food-diary-v2';
   var MEALS=['Сніданок','Обід','Вечеря','Перекус'];
   var DTN=['Звичайний день','Тренування'];
-  var VIEWS=['search','portion','custom','foods','dish','entry','stats','import'];
+  var VIEWS=['search','portion','custom','foods','dish','entry','stats','import','fimp'];
   var $=function(id){return document.getElementById(id);};
   var num=function(v){var n=parseFloat(v);return isNaN(n)||n<0?0:n;};
   var r1=function(n){return Math.round(n*10)/10;};
@@ -630,7 +656,7 @@ table.st th{color:var(--muted);font-weight:500}
   $('lf').onchange=function(){if(this.files[0])runLabel(this.files[0]);};
 
   // ---------- моя база ----------
-  function openFoods(){mode='diary';showSheet();renderFoods();view('foods');}
+  function openFoods(){mode='diary';showSheet();renderFoods();$('fMsg').textContent='';view('foods');}
   function renderFoods(){
     var q=$('fq').value.trim().toLowerCase();
     var list=ownList(q);
@@ -963,6 +989,99 @@ table.st th{color:var(--muted);font-weight:500}
     copyText('Мої продукти (використовуй ці назви, коли продукт підходить):\n'+(names.length?names.map(function(n){return '- '+n;}).join('\n'):'(список поки порожній)'),$('imCopyMsg'));
   };
 
+  // ---------- імпорт / експорт продуктів (JSON) ----------
+  var fiPlan=null;
+  function numField(v){
+    if(v==null||v==='')return 0;
+    var n=typeof v==='number'?v:parseFloat(String(v).replace(',','.'));
+    return isFinite(n)?n:NaN;
+  }
+  function pick1(o,keys){for(var i=0;i<keys.length;i++){if(o[keys[i]]!=null)return o[keys[i]];}return undefined;}
+  function parseFoods(txt){
+    var res={items:[],errors:[]},root;
+    try{root=JSON.parse(txt);}catch(e){res.errors.push('Це не коректний JSON: '+e.message);return res;}
+    var arr=Array.isArray(root)?root:(root&&(root.foods||root.products||root.items));
+    if(!Array.isArray(arr)){res.errors.push('Не знайдено масив продуктів. Потрібен [ … ] або {"foods":[ … ]}.');return res;}
+    if(arr.length>5000){res.errors.push('Забагато записів (максимум 5000).');return res;}
+    var seen={};
+    arr.forEach(function(x,i){
+      var n='№'+(i+1);
+      if(!x||typeof x!=='object'){res.errors.push(n+': не об’єкт');return;}
+      if(x.dish||x.ingredients){res.errors.push(n+' ('+(x.name||'без назви')+'): страви не імпортуються');return;}
+      var name=String(x.name==null?'':x.name).trim();
+      if(!name){res.errors.push(n+': немає назви (name)');return;}
+      if(name.length>80)name=name.slice(0,80);
+      var k=numField(pick1(x,['k','kcal'])),p=numField(pick1(x,['p','protein'])),f=numField(pick1(x,['f','fat'])),c=numField(pick1(x,['c','carbs','carbohydrates']));
+      if(pick1(x,['k','kcal'])==null){res.errors.push(n+' ('+name+'): немає калорій (k)');return;}
+      if([k,p,f,c].some(function(v){return isNaN(v)||v<0;})){res.errors.push(n+' ('+name+'): некоректні числа');return;}
+      if(k>2000){res.errors.push(n+' ('+name+'): калорій на 100 г більше 2000');return;}
+      if(p>100||f>100||c>100){res.errors.push(n+' ('+name+'): білки, жири чи вуглеводи на 100 г не можуть бути більше 100');return;}
+      var key=norm(name);
+      if(seen[key]){res.errors.push(n+' ('+name+'): дубль у файлі, пропущено');return;}
+      seen[key]=1;
+      var it={name:name,k:k,p:p,f:f,c:c};
+      var code=x.code!=null?String(x.code).replace(/\D/g,''):'';
+      if(code)it.code=code;
+      res.items.push(it);
+    });
+    return res;
+  }
+  function planImport(txt,modeSel){
+    var r=parseFoods(txt),plan={add:[],upd:[],same:[],errors:r.errors};
+    r.items.forEach(function(it){
+      var key=norm(it.name);
+      var ex=data.foods.filter(function(f){return norm(f.name)===key||(it.code&&f.code===it.code);})[0];
+      if(!ex){plan.add.push(it);return;}
+      if(ex.dish){plan.errors.push(it.name+': в базі вже є страва з такою назвою, пропущено');return;}
+      if(modeSel==='update')plan.upd.push({ex:ex,it:it});else plan.same.push(it);
+    });
+    return plan;
+  }
+  function openFiImp(){fiPlan=null;$('fiRes').hidden=true;$('fiApply').hidden=true;$('fiCopyMsg').textContent='';view('fimp');}
+  $('fImp').onclick=openFiImp;
+  $('fiBack').onclick=function(){openFoods();};
+  $('fiPick').onclick=function(){$('fiFile').value='';$('fiFile').click();};
+  $('fiFile').onchange=function(){
+    var f=this.files[0];if(!f)return;
+    f.text().then(function(t){$('fiText').value=t;$('fiCheck').click();}).catch(function(){alert('Не вдалося прочитати файл.');});
+  };
+  $('fiCheck').onclick=function(){
+    var t=$('fiText').value.trim();
+    if(!t){$('fiRes').hidden=false;$('fiRes').textContent='Спочатку виберіть файл або вставте JSON.';$('fiApply').hidden=true;return;}
+    fiPlan=planImport(t,$('fiMode').value);
+    var h='Нових: <b>'+fiPlan.add.length+'</b>';
+    if($('fiMode').value==='update')h+=' · буде оновлено: <b>'+fiPlan.upd.length+'</b>';else h+=' · вже є (пропущено): <b>'+fiPlan.same.length+'</b>';
+    if(fiPlan.errors.length){
+      h+='<br><span class="bad">Проблем: '+fiPlan.errors.length+'</span><div class="hint" style="margin:6px 0 0">'+fiPlan.errors.slice(0,8).map(esc).join('<br>')+(fiPlan.errors.length>8?'<br>…і ще '+(fiPlan.errors.length-8):'')+'</div>';
+    }
+    $('fiRes').innerHTML=h;$('fiRes').hidden=false;
+    var total=fiPlan.add.length+fiPlan.upd.length;
+    $('fiApply').hidden=!total;$('fiApply').textContent='Імпортувати ('+total+')';
+  };
+  $('fiApply').onclick=function(){
+    if(!fiPlan)return;
+    fiPlan.add.forEach(function(it){var f={id:uid(),name:it.name,k:it.k,p:it.p,f:it.f,c:it.c};if(it.code)f.code=it.code;data.foods.push(f);});
+    fiPlan.upd.forEach(function(u){u.ex.k=u.it.k;u.ex.p=u.it.p;u.ex.f=u.it.f;u.ex.c=u.it.c;if(u.it.code)u.ex.code=u.it.code;});
+    save();
+    var msg='Імпортовано: '+fiPlan.add.length+' нових'+(fiPlan.upd.length?', оновлено '+fiPlan.upd.length:'')+(fiPlan.errors.length?'. Пропущено через помилки: '+fiPlan.errors.length:'')+'.';
+    fiPlan=null;$('fiText').value='';openFoods();$('fMsg').textContent=msg;
+  };
+  $('fExp').onclick=function(){
+    var list=data.foods.filter(function(f){return !f.dish;}).map(function(f){
+      var o={name:f.name,k:Math.round(f.k*100)/100,p:Math.round(f.p*100)/100,f:Math.round(f.f*100)/100,c:Math.round(f.c*100)/100};
+      if(f.code)o.code=f.code;return o;
+    });
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({foods:list},null,1)],{type:'application/json'}));
+    a.download='food-products-'+iso(new Date())+'.json';a.click();
+    $('fMsg').textContent='Збережено продуктів: '+list.length+' (страви не входять).';
+  };
+  $('fiCopy').onclick=function(){
+    copyText(['Склади список продуктів у форматі JSON. Відповідай тільки одним JSON-блоком:',
+      '{"foods":[{"name":"Назва","k":ккал,"p":білки,"f":жири,"c":вуглеводи}]}',
+      'Усі значення на 100 г продукту. k — ккал, p, f, c — у грамах. name — коротка назва українською. Необов’язкове поле "code" — штрихкод цифрами. Не додавай коментарів і підсумків.'].join('\n'),$('fiCopyMsg'));
+  };
+
   // ---------- копія даних ----------
   $('exp').onclick=function(){
     var a=document.createElement('a');
@@ -983,7 +1102,7 @@ table.st th{color:var(--muted);font-weight:500}
   wireDone();function wireDone(){}
   if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
   render();
-  window.__t={evalExpr:evalExpr,parseLabel:parseLabel,parseChat:parseChat,matchFood:matchFood,data:function(){return data;}};
+  window.__t={parseFoods:parseFoods,evalExpr:evalExpr,parseLabel:parseLabel,parseChat:parseChat,matchFood:matchFood,data:function(){return data;}};
 })();
 </script>
 </body>
