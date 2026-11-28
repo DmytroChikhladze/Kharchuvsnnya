@@ -21,7 +21,8 @@ button{font:inherit;cursor:pointer}
 input,select{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);min-width:0;width:100%}
 label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.nav2{display:flex;gap:8px;margin-bottom:12px}.nav2 .btn{flex:1}
+.nav2{display:flex;gap:8px;margin-bottom:12px}.nav2 .btn{flex:1;padding:10px 6px;font-size:14px}
+textarea{font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);width:100%;min-height:150px;resize:vertical;margin-bottom:8px}
 .date{display:flex;gap:8px;margin-bottom:10px}
 .date button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:18px;flex:none}
 .date input{text-align:center;background:var(--surface)}
@@ -84,6 +85,7 @@ table.st th{color:var(--muted);font-weight:500}
   <div class="nav2">
     <button class="btn sec" id="goFoods">Мої продукти</button>
     <button class="btn sec" id="goStats">Статистика</button>
+    <button class="btn sec" id="goImp">З чату</button>
   </div>
   <div class="date">
     <button id="prev" aria-label="Попередній день">‹</button>
@@ -233,6 +235,30 @@ table.st th{color:var(--muted);font-weight:500}
       <button class="btn danger block" id="eDel">Видалити запис</button>
     </div>
 
+    <!-- Вставка з чату -->
+    <div id="v-import" hidden>
+      <div class="top"><h1>Вставити з чату</h1><button class="close" aria-label="Закрити">×</button></div>
+      <div id="imStep1">
+        <div class="hint">Вставте сюди відповідь чату (GPT, Claude чи іншого) зі списком того, що ви з'їли.</div>
+        <textarea id="imText" placeholder="Вставте відповідь чату"></textarea>
+        <div class="hint" id="imMsg"></div>
+        <button class="btn block" id="imParse">Розібрати</button>
+        <details class="goals" style="margin-top:14px"><summary>Як навчити чат: інструкція</summary>
+          <div class="hint">1. Скопіюйте інструкцію й вставте її в чат (краще збережіть у налаштуваннях чату або проєкту, щоб робити це один раз).<br>2. Розкажіть чату, що з'їли, або надішліть фото.<br>3. Скопіюйте його відповідь і вставте сюди.<br>4. Щоб чат використовував назви з вашої бази, скопіюйте й надішліть йому ще й список ваших продуктів.</div>
+          <button class="btn sec block" id="imCopyI">Скопіювати інструкцію</button>
+          <button class="btn sec block" id="imCopyL">Скопіювати список моїх продуктів</button>
+          <div class="hint" id="imCopyMsg"></div>
+        </details>
+      </div>
+      <div id="imStep2" hidden>
+        <div class="fld"><label for="imDate">Додати за дату</label><input type="date" id="imDate"></div>
+        <div id="imList"></div>
+        <div class="prev" id="imSum"></div>
+        <button class="btn block" id="imAdd">Додати в щоденник</button>
+        <button class="btn sec block" id="imBack">Назад до тексту</button>
+      </div>
+    </div>
+
     <!-- Статистика -->
     <div id="v-stats" hidden>
       <div class="top"><h1>Статистика</h1><button class="close" aria-label="Закрити">×</button></div>
@@ -257,7 +283,7 @@ table.st th{color:var(--muted);font-weight:500}
   var KEY='food-diary-v2';
   var MEALS=['Сніданок','Обід','Вечеря','Перекус'];
   var DTN=['Звичайний день','Тренування'];
-  var VIEWS=['search','portion','custom','foods','dish','entry','stats'];
+  var VIEWS=['search','portion','custom','foods','dish','entry','stats','import'];
   var $=function(id){return document.getElementById(id);};
   var num=function(v){var n=parseFloat(v);return isNaN(n)||n<0?0:n;};
   var r1=function(n){return Math.round(n*10)/10;};
@@ -328,7 +354,7 @@ table.st th{color:var(--muted);font-weight:500}
       out+='<h2>'+m+'<span>'+Math.round(s)+' ккал</span></h2>';
       g.forEach(function(e){
         var x=calc(e);
-        var sub=(e.grams!=null?r1(e.grams)+' г · ':'')+'Б '+r1(x.p)+' · Ж '+r1(x.f)+' · В '+r1(x.c);
+        var sub=(e.grams!=null?r1(e.grams)+' г · ':'')+'Б '+r1(x.p)+' · Ж '+r1(x.f)+' · В '+r1(x.c)+(e.est?' · орієнтовно':'');
         out+='<div class="item"><div class="n" data-edit="'+e.id+'">'+esc(e.name)+'<small>'+sub+'</small></div><div class="k">'+Math.round(x.kcal)+' ккал</div><button data-del="'+e.id+'" aria-label="Видалити запис">×</button></div>';
       });
     });
@@ -374,10 +400,12 @@ table.st th{color:var(--muted);font-weight:500}
   var draft=null,dishReturn='foods',dishDirty=false,editE=null;
   function view(n){VIEWS.forEach(function(v){$('v-'+v).hidden=(v!==n);});cv=n;$('sheet').scrollTop=0;}
   function showSheet(){$('sheet').classList.add('open');document.body.style.overflow='hidden';}
-  function closeSheet(){stopScan();$('sheet').classList.remove('open');document.body.style.overflow='';mode='diary';draft=null;dishDirty=false;}
+  function closeSheet(){stopScan();$('sheet').classList.remove('open');document.body.style.overflow='';mode='diary';draft=null;dishDirty=false;imp=null;}
   function onClose(){
     stopScan();
     if(mode==='ingredient'&&cv!=='dish'){view('dish');renderDish();return;}
+    if(mode==='import'&&cv!=='import'){view('import');renderImport();return;}
+    if(cv==='import'&&imp&&!$('imStep2').hidden&&!confirm('Закрити без додавання в щоденник?'))return;
     if(cv==='dish'&&dishDirty&&!confirm('Закрити без збереження страви?'))return;
     closeSheet();
   }
@@ -385,8 +413,8 @@ table.st th{color:var(--muted);font-weight:500}
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('sheet').classList.contains('open'))onClose();});
 
   function setSearchUI(){
-    $('sheetTitle').textContent=mode==='ingredient'?'Додати інгредієнт':'Додати їжу';
-    $('mkDish').hidden=(mode==='ingredient');
+    $('sheetTitle').textContent=mode==='ingredient'?'Додати інгредієнт':mode==='import'?'Підібрати продукт':'Додати їжу';
+    $('mkDish').hidden=(mode==='ingredient'||mode==='import');
     $('q').value='';
   }
   $('add').onclick=function(){mode='diary';setSearchUI();view('search');showRecent();showSheet();};
@@ -477,6 +505,11 @@ table.st th{color:var(--muted);font-weight:500}
 
   // ---------- вага порції ----------
   function pick(f){
+    if(mode==='import'&&imp){
+      var it=imp.items[impIdx];stopScan();
+      it.food={id:f.id||null,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c};it.est=false;it.how='picked';
+      view('import');renderImport();return;
+    }
     if(mode==='ingredient'&&draft&&draft.id&&f.id===draft.id){alert('Страва не може містити саму себе.');return;}
     picked=f;stopScan();
     $('pName').textContent=f.name;$('pPer').textContent=(f.brand?f.brand+'. ':'')+foodLine(f)+(f.dish?'. Вага — готової страви.':'');
@@ -787,6 +820,149 @@ table.st th{color:var(--muted);font-weight:500}
     a.download='food-diary-'+iso(new Date())+'.csv';a.click();
   };
 
+  // ---------- вставка з чату ----------
+  var imp=null,impIdx=0;
+  var INSTR=[
+    'Ти допомагаєш вести щоденник харчування. Коли я розповідаю, що з’їв (текстом чи фото), розбий це на окремі продукти з вагою в грамах.',
+    'Відповідай ТІЛЬКИ одним JSON-блоком такого вигляду, без іншого тексту:',
+    '{"items":[{"meal":"Сніданок","name":"Гречка варена","grams":200},{"meal":"Обід","name":"Куряче філе смажене","grams":150}]}',
+    'Правила:',
+    '- meal: тільки Сніданок, Обід, Вечеря або Перекус.',
+    '- name: якщо продукт є в моєму списку продуктів (я надсилаю його окремо), бери точну назву зі списку. Інакше пиши коротку звичайну назву.',
+    '- grams: число в грамах (для рідин мілілітри вважай грамами). Якщо вагу я не називав, оціни її й додай "approx":true.',
+    '- Для продуктів, яких немає в моєму списку, можеш додати "per100":{"k":ккал,"p":білки,"f":жири,"c":вуглеводи} на 100 г, орієнтовно.',
+    '- Не рахуй підсумків і не додавай продуктів, яких я не згадував.',
+    '- Якщо щось незрозуміло, постав мені запитання замість JSON.'
+  ].join('\n');
+  function norm(s){return String(s).toLowerCase().replace(/[’‘'`"«»().,;:!?\-]/g,' ').replace(/\s+/g,' ').trim();}
+  function stems(s){return norm(s).split(' ').filter(function(w){return w.length>=3;}).map(function(w){return w.slice(0,5);});}
+  function matchFood(name){
+    var n=norm(name);if(!n)return null;
+    var ns=stems(name),best=null,bs=0;
+    data.foods.forEach(function(f){
+      var m=norm(f.name),sc=0;
+      if(m===n)sc=100;
+      else if(Math.min(m.length,n.length)>=4&&(m.indexOf(n)>-1||n.indexOf(m)>-1))sc=70;
+      else{
+        var fs=stems(f.name),common=ns.filter(function(w){return fs.indexOf(w)>-1;}).length,den=Math.max(ns.length,fs.length);
+        if(den&&common/den>=0.66)sc=50*common/den+10;
+      }
+      if(sc>bs){bs=sc;best=f;}
+    });
+    return bs>=40?best:null;
+  }
+  function defMeal(){var h=new Date().getHours();return h<11?'Сніданок':h<16?'Обід':h<21?'Вечеря':'Перекус';}
+  function normMeal(s,def){
+    s=String(s||'').toLowerCase().trim();
+    if(s)for(var i=0;i<MEALS.length;i++){if(MEALS[i].toLowerCase().slice(0,4)===s.slice(0,4))return MEALS[i];}
+    return def;
+  }
+  function parseChat(txt){
+    var items=[],date=null,obj=null,arr=null,dm0=defMeal();
+    var a=txt.indexOf('{'),b=txt.lastIndexOf('}'),a2=txt.indexOf('['),b2=txt.lastIndexOf(']');
+    try{if(a>-1&&b>a)obj=JSON.parse(txt.slice(a,b+1));}catch(e){obj=null;}
+    if(!obj){try{if(a2>-1&&b2>a2)obj=JSON.parse(txt.slice(a2,b2+1));}catch(e){obj=null;}}
+    if(obj){
+      if(Array.isArray(obj))arr=obj;else if(Array.isArray(obj.items))arr=obj.items;
+      if(obj&&typeof obj.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(obj.date))date=obj.date;
+    }
+    if(arr){
+      arr.forEach(function(x){
+        if(!x)return;
+        var name=String(x.name||'').trim(),g=evalExpr(String(x.grams));
+        if(!name||!(g>0))return;
+        var it={src:name,grams:g,meal:normMeal(x.meal,dm0),approx:!!x.approx,per:null};
+        var pr=x.per100;
+        if(pr&&isFinite(parseFloat(pr.k))&&parseFloat(pr.k)>=0)it.per={k:parseFloat(pr.k)||0,p:parseFloat(pr.p)||0,f:parseFloat(pr.f)||0,c:parseFloat(pr.c)||0};
+        items.push(it);
+      });
+    }else{
+      var curMeal=dm0;
+      txt.split(/\r?\n/).forEach(function(line){
+        var l=line.replace(/[*_`#>]/g,'').trim();if(!l)return;
+        var g=/^[\s\-•\d.)]*(.+?)[\s:—–\-]+(\d+(?:[.,]\d+)?)\s*(?:грам\S*|гр|г|g|мл)(?![а-яіїєґa-z])/i.exec(l);
+        if(g){items.push({src:g[1].trim(),grams:parseFloat(g[2].replace(',','.')),meal:curMeal,approx:false,per:null});return;}
+        var mm=/^(сніданок|обід|вечеря|перекус)(?![а-яіїєґ])/i.exec(l);
+        if(mm)curMeal=normMeal(mm[1],curMeal);
+      });
+    }
+    return {date:date,items:items};
+  }
+  function buildImp(txt){
+    var r=parseChat(txt);
+    imp={date:r.date||cur,items:r.items.map(function(it){
+      var f=matchFood(it.src);
+      if(f)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:f.id,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c},est:false,how:'base'};
+      if(it.per)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:null,name:it.src,k:it.per.k,p:it.per.p,f:it.per.f,c:it.per.c},est:true,how:'est'};
+      return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:null,est:false,how:''};
+    })};
+    return imp.items.length;
+  }
+  function renderImport(){
+    var tk=0,tp=0,tf=0,tc=0,ok=0,bad=0,h='';
+    $('imDate').value=imp.date;
+    imp.items.forEach(function(it,i){
+      var x=it.food,k=it.grams/100;
+      if(x){ok++;tk+=x.k*k;tp+=x.p*k;tf+=x.f*k;tc+=x.c*k;}else bad++;
+      var opts=MEALS.map(function(m){return '<option'+(m===it.meal?' selected':'')+'>'+m+'</option>';}).join('');
+      var how=it.how==='est'?'<span class="bad">числа від чату, орієнтовно</span>':it.how==='picked'?'обрано вами':'знайдено у вашій базі, перевірте';
+      h+='<div class="card" style="padding:12px;margin-bottom:8px">'
+        +'<div><b>'+esc(it.src)+'</b>'+(it.approx?' <span class="hint">· вага орієнтовна</span>':'')+'</div>'
+        +'<div class="hint" style="margin:2px 0 8px">'+(x?'→ '+esc(x.name)+' · '+how+'<br>'+Math.round(x.k*k)+' ккал · Б '+r1(x.p*k)+' · Ж '+r1(x.f*k)+' · В '+r1(x.c*k):'<span class="bad">продукт не знайдено, оберіть його</span>')+'</div>'
+        +'<div class="row" style="margin-bottom:6px"><input class="img" data-i="'+i+'" type="text" inputmode="decimal" value="'+r1(it.grams)+'" aria-label="Вага, г" style="width:96px;flex:none"><select class="imm" data-i="'+i+'" aria-label="Прийом їжі">'+opts+'</select></div>'
+        +'<div class="row" style="margin:0"><button class="btn sec" style="flex:1" data-find="'+i+'">'+(x?'Змінити продукт':'Знайти продукт')+'</button><button class="btn danger" data-rm="'+i+'">Прибрати</button></div></div>';
+    });
+    $('imList').innerHTML=h||'<div class="empty">Список порожній.</div>';
+    $('imSum').innerHTML='Разом: <b>'+Math.round(tk)+' ккал</b> · Б '+r1(tp)+' · Ж '+r1(tf)+' · В '+r1(tc)+(bad?'<div class="hint bad" style="margin:6px 0 0">Без продукту: '+bad+' (їх не буде додано)</div>':'');
+    $('imAdd').textContent='Додати в щоденник ('+ok+')';$('imAdd').disabled=!ok;
+  }
+  $('goImp').onclick=function(){mode='import';imp=null;$('imText').value='';$('imMsg').textContent='';$('imStep1').hidden=false;$('imStep2').hidden=true;view('import');showSheet();};
+  $('imParse').onclick=function(){
+    var t=$('imText').value.trim();
+    if(!t){$('imMsg').textContent='Спочатку вставте відповідь чату.';return;}
+    if(!buildImp(t)){$('imMsg').textContent='Не вдалося знайти продукти з вагою. Переконайтеся, що вставили відповідь повністю, і що в ній є вага в грамах.';imp=null;return;}
+    $('imStep1').hidden=true;$('imStep2').hidden=false;renderImport();$('sheet').scrollTop=0;
+  };
+  $('imBack').onclick=function(){$('imStep2').hidden=true;$('imStep1').hidden=false;imp=null;};
+  $('imDate').onchange=function(){if(imp&&this.value)imp.date=this.value;};
+  $('imList').addEventListener('change',function(ev){
+    var t=ev.target,i=+t.getAttribute('data-i');if(!imp||isNaN(i))return;
+    if(t.classList.contains('img')){var g=evalExpr(t.value);if(g>0)imp.items[i].grams=g;renderImport();}
+    else if(t.classList.contains('imm')){imp.items[i].meal=t.value;}
+  });
+  $('imList').addEventListener('click',function(ev){
+    var b;
+    if((b=ev.target.closest('[data-rm]'))){imp.items.splice(+b.getAttribute('data-rm'),1);renderImport();return;}
+    if((b=ev.target.closest('[data-find]'))){
+      impIdx=+b.getAttribute('data-find');mode='import';setSearchUI();
+      $('q').value=imp.items[impIdx].src;view('search');showRecent();$('sf').requestSubmit();
+    }
+  });
+  $('imAdd').onclick=function(){
+    var bad=imp.items.filter(function(it){return !it.food;}).length;
+    if(bad&&!confirm('Продуктів без вибраної бази: '+bad+'. Їх не буде додано. Продовжити?'))return;
+    var arr=data.entries[imp.date]=data.entries[imp.date]||[];
+    imp.items.forEach(function(it){
+      if(!it.food||!(it.grams>0))return;
+      arr.push({id:uid(),name:it.food.name,meal:it.meal,grams:it.grams,k:it.food.k,p:it.food.p,f:it.food.f,c:it.food.c,est:it.est?1:0});
+    });
+    save();cur=imp.date;closeSheet();render();
+  };
+  function copyText(txt,msgEl){
+    function ok(){msgEl.textContent='Скопійовано. Тепер вставте в чат.';}
+    function fb(){
+      var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();
+      try{document.execCommand('copy');ok();}catch(e){msgEl.textContent='Не вдалося скопіювати автоматично.';}
+      document.body.removeChild(ta);
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(ok,fb);else fb();
+  }
+  $('imCopyI').onclick=function(){copyText(INSTR,$('imCopyMsg'));};
+  $('imCopyL').onclick=function(){
+    var names=data.foods.map(function(f){return f.name;}).sort(function(a,b){return a.localeCompare(b,'uk');});
+    copyText('Мої продукти (використовуй ці назви, коли продукт підходить):\n'+(names.length?names.map(function(n){return '- '+n;}).join('\n'):'(список поки порожній)'),$('imCopyMsg'));
+  };
+
   // ---------- копія даних ----------
   $('exp').onclick=function(){
     var a=document.createElement('a');
@@ -807,7 +983,7 @@ table.st th{color:var(--muted);font-weight:500}
   wireDone();function wireDone(){}
   if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}
   render();
-  window.__t={evalExpr:evalExpr,parseLabel:parseLabel,data:function(){return data;}};
+  window.__t={evalExpr:evalExpr,parseLabel:parseLabel,parseChat:parseChat,matchFood:matchFood,data:function(){return data;}};
 })();
 </script>
 </body>
