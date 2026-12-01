@@ -88,6 +88,17 @@ table.st th{color:var(--muted);font-weight:500}
     <button class="btn sec" id="goStats">Статистика</button>
     <button class="btn sec" id="goRep">Звіт</button>
   </div>
+  <div class="card" id="intro" hidden style="padding:14px 16px;margin-bottom:12px">
+    <b>Як почати</b>
+    <ol style="margin:8px 0 10px;padding-left:20px;font-size:14px;line-height:1.5">
+      <li>Відкрийте чат із ChatGPT. У застосунку натисніть «Додати з чату» → «Як навчити чат» → «Скопіювати інструкцію» і вставте її в чат першим повідомленням.</li>
+      <li>Надсилайте чату фото етикетки або розповідайте, що з’їли, і вкажіть вагу.</li>
+      <li>Чат відповість блоком JSON. Скопіюйте його, натисніть «Додати з чату», вставте й натисніть «Розібрати».</li>
+      <li>Перевірте список і натисніть «Додати в щоденник». Нові продукти збережуться у вашій базі.</li>
+      <li>Зверху: «Мої продукти», «Статистика» й «Звіт» для тренера. Час від часу зберігайте копію даних: вони лежать лише на цьому телефоні.</li>
+    </ol>
+    <button class="btn" id="introOk">Зрозуміло</button>
+  </div>
   <div class="card" id="bk" hidden style="padding:12px 14px;margin-bottom:12px">
     <div id="bkTxt" style="font-size:14px;margin-bottom:8px"></div>
     <div class="row" style="margin:0"><button class="btn" id="bkNow" style="flex:1">Зберегти копію</button><button class="btn sec" id="bkLater">Пізніше</button></div>
@@ -115,6 +126,7 @@ table.st th{color:var(--muted);font-weight:500}
       </div>
       <div class="hint">Білки — ціль (мінімум). Жири й вуглеводи — ліміт: при перевищенні шкала червоніє. Для звичайного дня й тренування норми окремі.</div>
       <div class="fld" style="margin-top:12px"><label for="dayEnd">Новий день починається о (година, 0–8)</label><input type="number" id="dayEnd" min="0" max="8" step="1" inputmode="numeric" style="width:100px"></div>
+      <button class="link" id="showIntro" style="margin-top:10px">Показати «Як почати»</button>
       <div class="hint">До цієї години їжа записується у вчорашній день. Зараз так: після опівночі до вказаної години ви ще у «вчорашньому» дні.</div>
     </details>
   </section>
@@ -341,7 +353,7 @@ table.st th{color:var(--muted);font-weight:500}
     if(d.profiles&&d.profiles.length>=2){o.profiles=d.profiles;}
     else{var b={gp:d.gp||120,gf:d.gf||70,gc:d.gc||250};o.profiles=[b,{gp:b.gp,gf:b.gf,gc:b.gc}];}
     o.foods.forEach(function(f){if(!f.id)f.id=uid();});
-    o.settings={dayEnd:(d.settings&&d.settings.dayEnd!=null)?d.settings.dayEnd:4};
+    o.settings={dayEnd:(d.settings&&d.settings.dayEnd!=null)?d.settings.dayEnd:4,intro:(d.settings&&d.settings.intro!=null)?!!d.settings.intro:Object.keys(o.entries).length>0};
     o.lastBackup=d.lastBackup||0;o.bkSnooze=d.bkSnooze||0;
     return o;
   }
@@ -398,12 +410,15 @@ table.st th{color:var(--muted);font-weight:500}
       });
     });
     $('list').innerHTML=out;
+    $('intro').hidden=!!data.settings.intro;
     checkBackup();
   }
   function shift(n){var d=new Date(cur+'T12:00:00');d.setDate(d.getDate()+n);cur=iso(d);render();}
   $('prev').onclick=function(){shift(-1);};
   $('next').onclick=function(){shift(1);};
   $('day').onchange=function(){if(this.value){cur=this.value;render();}};
+  $('introOk').onclick=function(){data.settings.intro=true;save();$('intro').hidden=true;};
+  $('showIntro').onclick=function(){data.settings.intro=false;save();render();window.scrollTo(0,0);};
   $('dayEnd').onchange=function(){var h=Math.round(num(this.value));if(h>8)h=8;data.settings.dayEnd=h;save();render();};
   document.addEventListener('visibilitychange',function(){
     if(document.visibilityState!=='visible')return;
@@ -806,7 +821,10 @@ table.st th{color:var(--muted);font-weight:500}
     '- meal: тільки Сніданок, Перекус, Обід, Вечеря або Протеїновий коктейль.',
     '- name: якщо продукт є в моєму списку продуктів (я надсилаю його окремо), бери точну назву зі списку. Інакше пиши коротку звичайну назву.',
     '- grams: число в грамах (для рідин мілілітри вважай грамами). Якщо вагу я не називав, оціни її й додай "approx":true.',
-    '- Для продуктів, яких немає в моєму списку, ЗАВЖДИ додавай "per100":{"k":ккал,"p":білки,"f":жири,"c":вуглеводи} на 100 г. Якщо на продукті немає етикетки (м\u2019ясо, овочі тощо), бери усереднені довідникові значення; якщо я надіслав фото, оціни жирність за фото.',
+    '- Для продуктів, яких немає в моєму списку, ЗАВЖДИ додавай "per100":{"k":ккал,"p":білки,"f":жири,"c":вуглеводи} на 100 г.',
+    '- Якщо я надіслав фото етикетки (таблиці харчової цінності), переписуй числа з неї точно, без "est". Перерахуй на 100 г, якщо на етикетці вказано на порцію.',
+    '- Якщо числа з етикетки не вдалося впевнено прочитати (відблиск, розмите фото, обрізані цифри) або вони не сходяться (наприклад, ккал не відповідає Б/Ж/В, або сума понад 100 г), НЕ видавай JSON. Напиши, що саме не вдалося прочитати, і попроси перефотографувати.',
+    '- Додавай "est":true до продукту ТІЛЬКИ коли значення оціночні: немає етикетки і ти береш усереднені довідникові дані або оцінюєш за фото страви, або я сам попросив порахувати приблизно. Для чітко прочитаних з етикетки значень "est" не додавай.',
     '- Поле "date" не додавай, якщо я прямо не назвав дату.',
     '- Не рахуй підсумків і не додавай продуктів, яких я не згадував.',
     '- Якщо щось незрозуміло, постав мені запитання замість JSON.'
@@ -849,7 +867,7 @@ table.st th{color:var(--muted);font-weight:500}
         if(!x)return;
         var name=String(x.name||'').trim(),g=evalExpr(String(x.grams));
         if(!name||!(g>0))return;
-        var it={src:name,grams:g,meal:normMeal(x.meal,dm0),approx:!!x.approx,per:null};
+        var it={src:name,grams:g,meal:normMeal(x.meal,dm0),approx:!!x.approx,per:null,perEst:(x.est===true||x.est===1||x.est==='true'||(x.per100&&x.per100.est===true))};
         var pr=x.per100;
         if(pr&&isFinite(parseFloat(pr.k))&&parseFloat(pr.k)>=0)it.per={k:parseFloat(pr.k)||0,p:parseFloat(pr.p)||0,f:parseFloat(pr.f)||0,c:parseFloat(pr.c)||0};
         items.push(it);
@@ -871,7 +889,7 @@ table.st th{color:var(--muted);font-weight:500}
     imp={date:r.date||cur,items:r.items.map(function(it){
       var f=matchFood(it.src);
       if(f)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:f.id,name:f.name,k:f.k,p:f.p,f:f.f,c:f.c},est:!!f.est,how:'base'};
-      if(it.per)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:null,name:it.src,k:it.per.k,p:it.per.p,f:it.per.f,c:it.per.c},est:true,how:'est'};
+      if(it.per)return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:{id:null,name:it.src,k:it.per.k,p:it.per.p,f:it.per.f,c:it.per.c},est:!!it.perEst,how:it.perEst?'est':'label'};
       return {src:it.src,grams:it.grams,meal:it.meal,approx:it.approx,food:null,est:false,how:''};
     })};
     return imp.items.length;
@@ -883,7 +901,7 @@ table.st th{color:var(--muted);font-weight:500}
       var x=it.food,k=it.grams/100;
       if(x){ok++;tk+=x.k*k;tp+=x.p*k;tf+=x.f*k;tc+=x.c*k;}else bad++;
       var opts=MEALS.map(function(m){return '<option'+(m===it.meal?' selected':'')+'>'+m+'</option>';}).join('');
-      var how=it.how==='est'?'<span class="bad">числа від чату, орієнтовно</span>':it.how==='picked'?'обрано вами':it.est?'у вашій базі, числа орієнтовні':'знайдено у вашій базі, перевірте';
+      var how=it.how==='est'?'<span class="bad">числа від чату, орієнтовно</span>':it.how==='label'?'числа від чату':it.how==='picked'?'обрано вами':it.est?'у вашій базі, числа орієнтовні':'знайдено у вашій базі, перевірте';
       h+='<div class="card" style="padding:12px;margin-bottom:8px">'
         +'<div><b>'+esc(it.src)+'</b>'+(it.approx?' <span class="hint">· вага орієнтовна</span>':'')+'</div>'
         +'<div class="hint" style="margin:2px 0 8px">'+(x?'→ '+esc(x.name)+' · '+how+'<br>'+Math.round(x.k*k)+' ккал · Б '+r1(x.p*k)+' · Ж '+r1(x.f*k)+' · В '+r1(x.c*k):'<span class="bad">продукт не знайдено, оберіть його</span>')+'</div>'
@@ -903,7 +921,7 @@ table.st th{color:var(--muted);font-weight:500}
     });
     var nc=Object.keys(nn).length;
     $('imSaveWrap').hidden=!nc;
-    $('imSaveTxt').innerHTML='Зберегти нові продукти в мою базу: <b>'+nc+'</b>'+(nest?'<div class="hint" style="margin:2px 0 0">Числа від чату орієнтовні. У базі вони матимуть позначку «орієнтовно», доки ви не виправите їх за етикеткою (✎).</div>':'');
+    $('imSaveTxt').innerHTML='Зберегти нові продукти в мою базу: <b>'+nc+'</b>'+(nest?'<div class="hint" style="margin:2px 0 0">Для частини продуктів чат позначив числа як орієнтовні. У базі вони матимуть позначку «орієнтовно», доки ви не виправите їх за етикеткою (✎).</div>':'');
   }
   $('goImp').onclick=function(){mode='import';imp=null;$('imSaveNew').checked=true;$('imText').value='';$('imMsg').textContent='';$('imStep1').hidden=false;$('imStep2').hidden=true;view('import');showSheet();};
   $('imParse').onclick=function(){
