@@ -1,4 +1,4 @@
-var CACHE = 'food-diary-v12';
+var CACHE = 'food-diary-v13';
 var SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function (e) {
@@ -21,6 +21,6 @@ self.addEventListener('fetch', function (e) {
       var copy = res.clone();
       caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
       return res;
-    }).catch(function () { return caches.match(e.request).then(function (r) { return r || caches.match('./index.html'); }); })
+    }).catch(function () { return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('./index.html'); }); })
   );
 });
